@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+diag.db
+*.diff
+page_*_dump.txt
+verify_3a_close.sh

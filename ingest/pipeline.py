@@ -3,7 +3,7 @@ import json
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from ingest.store import (
@@ -87,7 +87,7 @@ def ingest_folder(folder: str, db_path: str) -> IngestResult:
                     company=meta.get("company") if meta else None,
                     quarter=meta.get("quarter") if meta else None,
                     doc_type=meta.get("doc_type") if meta else None,
-                    ingested_at=datetime.utcnow().isoformat() + "Z",
+                    ingested_at=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                     page_count=len(pages)
                 )
                 doc_id = insert_document(conn, doc)
