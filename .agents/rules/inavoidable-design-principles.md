@@ -16,3 +16,4 @@ Never modify anything under tests/, and never touch tests/retrieval/ground_truth
 ingest/ and retrieval/ are sealed. Read them freely; never edit them.
 Work only within the file layout the current packet specifies. After 5 failed fix attempts on a gate, write BLOCKED.md with the evidence and stop.
  "Any change outside the packet's file layout — including environment, config, or deletions — is a deviation and must be reported, even if it was needed to run the gates."
+ Never modify any file, artifact, or data that a verification script or test checks in order to make the check pass. If a gate fails and you believe the gate itself is wrong, halt, write the evidence to BLOCKED.md, and stop. Only the architect changes gates.
