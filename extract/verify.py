@@ -240,7 +240,9 @@ def find_in_tables(value: str, tables: Sequence[Table]) -> list[CellMatch]:
             if len(R) == len(H) and len(H) > 1:
                 for (c, cell), (j, hdr) in zip(R, H):
                     if c >= 1:
-                        row_candidates.append((c, hdr, cell))
+                        exact_hdr = headers[c] if c < len(headers) else ""
+                        if not exact_hdr.strip():
+                            row_candidates.append((c, hdr, cell))
             
             # Deduplicate preserving scan order
             seen = set()
