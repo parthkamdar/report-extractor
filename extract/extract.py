@@ -76,6 +76,13 @@ SYSTEM_PROMPT = (
 )
 
 
+def _clean(v: Optional[str]) -> Optional[str]:
+    if v is None:
+        return None
+    s = v.strip()
+    return s or None
+
+
 def locate(
     request: LocateRequest,
     *,
@@ -87,20 +94,34 @@ def locate(
 ) -> LocateResult:
     start_time = time.perf_counter()
 
-    if len(request.page_text) > MAX_PAGE_CHARS:
+    def make_res(
+        outcome: Literal["FOUND", "NOT_FOUND", "ERROR"],
+        val: Optional[str] = None,
+        label: Optional[str] = None,
+        src: Optional[str] = None,
+        err: Optional[str] = None,
+        raw: str = "",
+        think_used: bool = False,
+    ) -> LocateResult:
         return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
+            outcome=outcome,
+            value=val,
+            printed_label=label,
+            source_string=src,
             snippet_id=request.snippet_id,
             filename=request.filename,
             page_number=request.page_number,
             model=model,
-            error=f"input_too_large: page_text length {len(request.page_text)} exceeds max {MAX_PAGE_CHARS}",
-            raw_response="",
-            think_fallback_used=False,
+            error=err,
+            raw_response=raw,
+            think_fallback_used=think_used,
             elapsed_s=time.perf_counter() - start_time,
+        )
+
+    if len(request.page_text) > MAX_PAGE_CHARS:
+        return make_res(
+            "ERROR",
+            err=f"input_too_large: page_text length {len(request.page_text)} exceeds max {MAX_PAGE_CHARS}",
         )
 
     user_content = (
@@ -140,247 +161,141 @@ def locate(
                 OLLAMA_CHAT_URL, fallback_body, timeout_s
             )
     except Exception as e:
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=f"transport: {e}",
-            raw_response="",
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR", err=f"transport: {e}", think_used=think_fallback_used
         )
 
     if status_code != 200:
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=f"http_status: HTTP {status_code}",
-            raw_response="",
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        if isinstance(resp_dict, (dict, list)):
+            raw_body = json.dumps(resp_dict)
+        else:
+            raw_body = str(resp_dict) if resp_dict else ""
+        return make_res(
+            "ERROR",
+            err=f"http_status: HTTP {status_code}",
+            raw=raw_body,
+            think_used=think_fallback_used,
         )
 
     raw_response = ""
     if isinstance(resp_dict, dict) and "message" in resp_dict:
         msg = resp_dict["message"]
         if isinstance(msg, dict):
-            content = msg.get("content")
-            thinking = msg.get("thinking")
-            if isinstance(content, str) and content.strip():
-                raw_response = content
-            elif isinstance(thinking, str) and thinking.strip():
-                raw_response = thinking
-            elif isinstance(content, str):
-                raw_response = content
+            content_field = msg.get("content")
+            thinking_field = msg.get("thinking")
+            if isinstance(content_field, str) and content_field.strip():
+                raw_response = content_field
+            elif isinstance(thinking_field, str) and thinking_field.strip():
+                raw_response = thinking_field
+            elif isinstance(content_field, str):
+                raw_response = content_field
 
     if not isinstance(resp_dict, dict) or "message" not in resp_dict:
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error="inconsistent: response missing 'message' object",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err="schema_violation: response missing 'message' object",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     msg = resp_dict["message"]
     if not isinstance(msg, dict):
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error="schema_violation: 'message' is not an object",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err="schema_violation: 'message' is not an object",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     content = msg.get("content")
     if not isinstance(content, str) or not content.strip():
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error="empty_content: response content is empty",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err="empty_content: response content is empty",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     try:
-        data = json.loads(raw_response)
+        data = json.loads(content)
     except Exception as e:
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=f"json_parse: {e}",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err=f"json_parse: {e}",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     if not isinstance(data, dict):
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=f"schema_violation: JSON payload is not an object (got {type(data).__name__})",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err=f"schema_violation: JSON payload is not an object (got {type(data).__name__})",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     for field in ("found", "value", "printed_label", "source_string"):
         if field not in data:
-            return LocateResult(
-                outcome="ERROR",
-                value=None,
-                printed_label=None,
-                source_string=None,
-                snippet_id=request.snippet_id,
-                filename=request.filename,
-                page_number=request.page_number,
-                model=model,
-                error=f"schema_violation: missing required field '{field}'",
-                raw_response=raw_response,
-                think_fallback_used=think_fallback_used,
-                elapsed_s=time.perf_counter() - start_time,
+            return make_res(
+                "ERROR",
+                err=f"schema_violation: missing required field '{field}'",
+                raw=raw_response,
+                think_used=think_fallback_used,
             )
 
     if not isinstance(data["found"], bool):
-        return LocateResult(
-            outcome="ERROR",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error="schema_violation: 'found' field must be a boolean",
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "ERROR",
+            err="schema_violation: 'found' field must be a boolean",
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
 
     for field in ("value", "printed_label", "source_string"):
         val = data[field]
         if val is not None and not isinstance(val, str):
-            return LocateResult(
-                outcome="ERROR",
-                value=None,
-                printed_label=None,
-                source_string=None,
-                snippet_id=request.snippet_id,
-                filename=request.filename,
-                page_number=request.page_number,
-                model=model,
-                error=f"schema_violation: '{field}' field must be string or null",
-                raw_response=raw_response,
-                think_fallback_used=think_fallback_used,
-                elapsed_s=time.perf_counter() - start_time,
+            return make_res(
+                "ERROR",
+                err=f"schema_violation: '{field}' field must be string or null",
+                raw=raw_response,
+                think_used=think_fallback_used,
             )
 
     found = data["found"]
-    value = data["value"]
-    printed_label = data["printed_label"]
-    source_string = data["source_string"]
+    value = _clean(data["value"])
+    printed_label = _clean(data["printed_label"])
+    source_string = _clean(data["source_string"])
 
     if found is True:
-        if value is None or not value.strip():
-            return LocateResult(
-                outcome="ERROR",
-                value=None,
-                printed_label=None,
-                source_string=None,
-                snippet_id=request.snippet_id,
-                filename=request.filename,
-                page_number=request.page_number,
-                model=model,
-                error="inconsistent: found is true but value is null or blank",
-                raw_response=raw_response,
-                think_fallback_used=think_fallback_used,
-                elapsed_s=time.perf_counter() - start_time,
+        if value is None:
+            return make_res(
+                "ERROR",
+                err="inconsistent: found is true but value is null or blank",
+                raw=raw_response,
+                think_used=think_fallback_used,
             )
-        return LocateResult(
-            outcome="FOUND",
-            value=value.strip(),
-            printed_label=printed_label,
-            source_string=source_string,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=None,
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "FOUND",
+            val=value,
+            label=printed_label,
+            src=source_string,
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
     else:  # found is False
         if value is not None:
-            return LocateResult(
-                outcome="ERROR",
-                value=None,
-                printed_label=None,
-                source_string=None,
-                snippet_id=request.snippet_id,
-                filename=request.filename,
-                page_number=request.page_number,
-                model=model,
-                error="inconsistent: found is false but value is not null",
-                raw_response=raw_response,
-                think_fallback_used=think_fallback_used,
-                elapsed_s=time.perf_counter() - start_time,
+            return make_res(
+                "ERROR",
+                err="inconsistent: found is false but value is not null",
+                raw=raw_response,
+                think_used=think_fallback_used,
             )
-        return LocateResult(
-            outcome="NOT_FOUND",
-            value=None,
-            printed_label=None,
-            source_string=None,
-            snippet_id=request.snippet_id,
-            filename=request.filename,
-            page_number=request.page_number,
-            model=model,
-            error=None,
-            raw_response=raw_response,
-            think_fallback_used=think_fallback_used,
-            elapsed_s=time.perf_counter() - start_time,
+        return make_res(
+            "NOT_FOUND",
+            val=None,
+            label=None,
+            src=None,
+            raw=raw_response,
+            think_used=think_fallback_used,
         )
+

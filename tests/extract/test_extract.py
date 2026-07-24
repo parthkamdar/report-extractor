@@ -278,6 +278,46 @@ def test_not_found_with_stray_label_is_normalised_not_errored():
     assert "EBITDA/tonne" in r.raw_response
 
 
+def test_not_found_with_blank_value_is_not_an_error():
+    """A grammar-constrained model may emit "" where the schema allows null.
+    Blank means absent — on both branches. If this errored, every trap refusal
+    would become an ERROR and 3C's ladder would never fire."""
+    c = FakeClient(chat_ok(payload(found=False, value="",
+                                   printed_label=None, source_string=None)))
+    r = run(c)
+    assert r.outcome == "NOT_FOUND"
+    assert r.value is None
+    assert r.error is None
+
+
+def test_blank_fields_are_normalised_to_none_on_not_found():
+    c = FakeClient(chat_ok(payload(found=False, value="   ",
+                                   printed_label="", source_string="  ")))
+    r = run(c)
+    assert r.outcome == "NOT_FOUND"
+    assert (r.value, r.printed_label, r.source_string) == (None, None, None)
+
+
+def test_found_strips_label_and_source_string():
+    """These feed the Phase 4 label map; untrimmed whitespace would ride along."""
+    c = FakeClient(chat_ok(payload(value="544",
+                                   printed_label="  EBITDA/tonne  ",
+                                   source_string="  EBITDA/tonne 544 ")))
+    r = run(c)
+    assert r.outcome == "FOUND"
+    assert r.printed_label == "EBITDA/tonne"
+    assert r.source_string == "EBITDA/tonne 544"
+
+
+def test_found_with_blank_label_gives_none_not_empty_string():
+    c = FakeClient(chat_ok(payload(value="544", printed_label="",
+                                   source_string="")))
+    r = run(c)
+    assert r.outcome == "FOUND"
+    assert r.printed_label is None
+    assert r.source_string is None
+
+
 def test_found_true_with_null_value_is_an_error():
     c = FakeClient(chat_ok(payload(found=True, value=None)))
     r = run(c)
@@ -383,10 +423,27 @@ def test_timeout_is_an_error_not_a_raise():
     assert r.error.startswith("transport:")
 
 
-def test_missing_message_key_is_an_error():
+def test_missing_message_key_is_a_schema_violation():
+    """A malformed HTTP envelope is not the model contradicting itself.
+    `inconsistent:` is reserved for claims about a number."""
     c = FakeClient((200, {}))
     r = run(c)
     assert r.outcome == "ERROR"
+    assert r.error.startswith("schema_violation:")
+
+
+def test_non_dict_message_is_a_schema_violation():
+    c = FakeClient((200, {"message": "hello"}))
+    r = run(c)
+    assert r.outcome == "ERROR"
+    assert r.error.startswith("schema_violation:")
+
+
+def test_http_error_body_is_retained_for_forensics():
+    c = FakeClient((500, {"error": "model runner crashed"}))
+    r = run(c)
+    assert r.outcome == "ERROR"
+    assert "model runner crashed" in r.raw_response
 
 
 # --------------------------------------------------------------------------
