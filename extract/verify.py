@@ -218,9 +218,39 @@ def find_in_tables(value: str, tables: Sequence[Table]) -> list[CellMatch]:
             if not row:
                 continue
             row_label = row[0]
+            
+            row_candidates = []
+            
+            # 1. Exact-position pairs
             for c_idx in range(1, len(row)):
                 cell_text = row[c_idx]
                 col_header = headers[c_idx] if c_idx < len(headers) else ""
+                row_candidates.append((c_idx, col_header, cell_text))
+                
+            # 2. Compacted pairs
+            H = []
+            for j, h in enumerate(headers):
+                if h.strip() != "":
+                    H.append((j, h))
+            R = []
+            for c, val in enumerate(row):
+                if val.strip() != "":
+                    R.append((c, val))
+            
+            if len(R) == len(H) and len(H) > 1:
+                for (c, cell), (j, hdr) in zip(R, H):
+                    if c >= 1:
+                        row_candidates.append((c, hdr, cell))
+            
+            # Deduplicate preserving scan order
+            seen = set()
+            deduped = []
+            for triple in row_candidates:
+                if triple not in seen:
+                    seen.add(triple)
+                    deduped.append(triple)
+                    
+            for c_idx, col_header, cell_text in deduped:
                 if values_equivalent(value, cell_text):
                     matches.append(
                         CellMatch(
@@ -253,7 +283,7 @@ class VerifyResult:
 
 
 _NARRATIVE_NUM_PATTERN = re.compile(
-    r'\(?\s*(?:[\$\u20b9]|USD|INR|Rs\.?|RS)?\s*[+-]?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:%|\b(?:crore|crores|lakh|lakhs|thousand|thousands|million|millions|mn|billion|billions|bn)\b)*\s*\)?',
+    r'\(?\s*(?:[\$\u20b9]|USD|INR|Rs\.?|RS)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:%|\b(?:crore|crores|lakh|lakhs|thousand|thousands|million|millions|mn|billion|billions|bn)\b)*\s*\)?',
     re.IGNORECASE
 )
 
@@ -288,10 +318,25 @@ def verify_cell(spec: VerifySpec, page_text: str, tables: Sequence[Table]) -> Ve
     if page_text:
         # Find all occurrences matching spec.value in page_text
         for m in _NARRATIVE_NUM_PATTERN.finditer(page_text):
-            candidate_str = m.group(0)
+            start_idx, end_idx = m.span()
+            matched_str = m.group(0)
+            
+            # Check sign prefix immediately before digits or currency in the match
+            core_match = re.search(r'(?:[\$\u20b9]|USD|INR|Rs\.?|RS)?\s*\d', matched_str, re.IGNORECASE)
+            if core_match:
+                core_start_in_page = start_idx + core_match.start()
+                if core_start_in_page > 0:
+                    possible_sign = page_text[core_start_in_page - 1]
+                    if possible_sign in ('+', '-'):
+                        if page_text[core_start_in_page].isdigit():
+                            char_before = page_text[core_start_in_page - 2] if core_start_in_page > 1 else None
+                            if char_before is None or char_before.isspace() or char_before in ('(', '₹', '$'):
+                                start_idx = core_start_in_page - 1
+                                matched_str = page_text[start_idx:end_idx]
+            
+            candidate_str = matched_str
             if values_equivalent(spec.value, candidate_str):
                 narrative_value_found = True
-                start_idx, end_idx = m.span()
                 w_start = max(0, start_idx - NARRATIVE_CONTEXT_CHARS)
                 w_end = min(len(page_text), end_idx + NARRATIVE_CONTEXT_CHARS)
                 window_text = page_text[w_start:w_end]
