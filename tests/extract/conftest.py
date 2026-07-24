@@ -1,8 +1,9 @@
-"""tests/extract/conftest.py — ARCHITECT-OWNED. Read-only for agents.
+"""tests/extract/conftest.py — ARCHITECT-OWNED. Read-only for agents. (v2:
+adds corpus_page for ER access; ar_page retained unchanged.)
 
-Session-scoped real-corpus fixture for the verify-gate corpus tests: one
-ingest of docs/ into a throwaway DB (same pattern as tests/retrieval, minus
-embeddings — no index build is needed to test verification).
+Session-scoped real-corpus fixture: one ingest of docs/ into a throwaway DB
+(same pattern as tests/retrieval, minus embeddings — verification needs no
+index).
 """
 import sqlite3
 from pathlib import Path
@@ -25,21 +26,28 @@ def corpus_db(tmp_path_factory):
 
 
 @pytest.fixture(scope="session")
-def ar_page(corpus_db):
-    """ar_page(n) -> (text, table_json) for page n of the annual report."""
+def corpus_page(corpus_db):
+    """corpus_page(filename, n) -> (text, table_json) for page n of a doc."""
     con = sqlite3.connect(str(corpus_db))
-    row = con.execute(
-        "SELECT id FROM documents WHERE filename = ?", (AR_FILENAME,)
-    ).fetchone()
-    assert row is not None, f"{AR_FILENAME} not found in ingested documents"
-    doc_id = row[0]
 
-    def get(page: int):
+    def get(filename: str, page: int):
+        row = con.execute(
+            "SELECT id FROM documents WHERE filename = ?", (filename,)
+        ).fetchone()
+        assert row is not None, f"{filename} not found in ingested documents"
         r = con.execute(
             "SELECT text, table_json FROM snippets WHERE doc_id = ? AND page = ?",
-            (doc_id, page),
+            (row[0], page),
         ).fetchone()
-        assert r is not None, f"AR page {page} missing from snippets"
+        assert r is not None, f"{filename} page {page} missing from snippets"
         return r[0], r[1]
+
+    return get
+
+
+@pytest.fixture(scope="session")
+def ar_page(corpus_page):
+    def get(page: int):
+        return corpus_page(AR_FILENAME, page)
 
     return get
