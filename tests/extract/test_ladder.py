@@ -1,4 +1,9 @@
-"""tests/extract/test_ladder.py — acceptance suite for Packet 3C."""
+"""tests/extract/test_ladder.py — acceptance suite for Packet 3C.
+
+FIX-2 (Decisions 41–42): Group F pins the period-always-constrains-the-column
+contract — col variants are period_variants(request.period) + seed extras on
+every path; seed cols are additive alternates, never a replacement.
+"""
 
 import json
 import re
@@ -453,3 +458,79 @@ def test_resolve_cell_takes_no_answer_key_field():
     # none derivable from ground_truth's expected/distractors.
     names = {f.name for f in fields(CellRequest)}
     assert names == {"company", "segment", "metric", "period"}
+
+
+# ══ Group F — FIX-2: the period always constrains the column (Decisions 41–42) ══
+def _two_period_table():
+    return json.dumps([[["Metric", "Q1 FY26", "Q4 FY26"],
+                        ["EBITDA/tonne (US$)", "544", "462"]]])
+
+
+def test_period_constrains_column_even_when_seed_cols_empty():
+    # THE FIX-2 break: seed col () used to flow into VerifySpec verbatim, and
+    # empty cols mean 'any column passes' — the curated path was WEAKER than
+    # fallback. Cols are now period_variants(request.period) + seed extras on
+    # every path, so the other-period cell on the same row cannot source.
+    conn = _db(); _curated(conn, col=())           # curated entry, empty cols
+    _put(conn, 1, "EBITDA/tonne (US$) figures for the year.", _two_period_table())
+    client = ScriptedClient({
+        (GEMMA, "1"): ("found", "462", "EBITDA/tonne (US$)", "462"),  # Q4 cell
+    })
+    r = _run(conn, client, [FakeHit(1)])           # request period is Q1 FY26
+    assert r.state == "flagged" and r.value is None
+
+
+def test_period_constrained_correct_column_still_sources():
+    conn = _db(); _curated(conn, col=())
+    _put(conn, 1, "EBITDA/tonne (US$) figures for the year.", _two_period_table())
+    client = ScriptedClient({
+        (GEMMA, "1"): ("found", "544", "EBITDA/tonne (US$)", "544"),  # Q1 cell
+    })
+    r = _run(conn, client, [FakeHit(1)])
+    assert r.state == "sourced" and r.value == "544"
+    assert r.matched_col_header == "Q1 FY26"
+
+
+def test_fallback_strips_parenthetical_period():
+    # Break 1: 'FY26 (full year)' as a single col variant can never equal a
+    # printed header. period_variants strips the parenthetical.
+    v = fallback_variants("Consolidated profit after tax", "FY26 (full year)")
+    assert v == LabelVariants(("Consolidated profit after tax",), ("FY26",))
+
+
+def test_full_year_request_rejects_quarter_column_value():
+    # Break 2 end-to-end: under token-subset, 'FY26' ⊆ 'Q4 FY26' let a
+    # full-year question source the Q4 cell. Equality refuses the Q4 claim;
+    # the Qwen retry's FY-cell claim verifies under the period-derived 'FY26'.
+    conn = _db(); _curated(conn, col=())
+    tj = json.dumps([[["Metric", "Q4 FY26", "FY26"],
+                      ["EBITDA/tonne (US$)", "462", "1,855"]]])
+    _put(conn, 1, "annual summary", tj)
+    client = ScriptedClient({
+        (GEMMA, "1"): ("found", "462", "EBITDA/tonne (US$)", "462"),
+        (QWEN, "1"): ("found", "1,855", "EBITDA/tonne (US$)", "1,855"),
+    })
+    req = CellRequest(company="Hindalco", segment="Novelis",
+                      metric="EBITDA per tonne", period="FY26 (full year)")
+    r = resolve_cell(req, [FakeHit(1)], conn=conn, client=client,
+                     gemma_model=GEMMA, qwen_model=QWEN)
+    assert r.state == "sourced" and r.value == "1,855" and r.engine == "qwen"
+    assert r.matched_col_header == "FY26"
+
+
+def test_seed_col_variants_are_additive_alternates():
+    # Seed cols no longer replace the period-derived variant; they extend it.
+    # A document phrasing the period as 'Quarter ended June 2025' passes via
+    # the user-verified seed alternate while the period constraint stays live.
+    # (Authoring rule: seed cols only for metrics where the alternate cannot
+    # collide across that metric's question periods — seed entries are
+    # period-blind.)
+    conn = _db(); _curated(conn, col=("Quarter ended June 2025",))
+    tj = json.dumps([[["Metric", "Quarter ended June 2025"],
+                      ["EBITDA/tonne (US$)", "544"]]])
+    _put(conn, 1, "quarterly summary", tj)
+    client = ScriptedClient({
+        (GEMMA, "1"): ("found", "544", "EBITDA/tonne (US$)", "544"),
+    })
+    r = _run(conn, client, [FakeHit(1)])
+    assert r.state == "sourced" and r.matched_col_header == "Quarter ended June 2025"

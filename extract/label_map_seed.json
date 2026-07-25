@@ -1,0 +1,106 @@
+[
+  {
+    "company": "Hindalco",
+    "segment": "Novelis",
+    "metric": "Novelis shipments",
+    "row_label_variants": ["shipments"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Shipments' (UOM col: kt), ER p2 — user-verified 25 Jul 2026"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Novelis",
+    "metric": "Novelis EBITDA per tonne",
+    "row_label_variants": ["EBITDA/tonne", "EBITDA per tonne"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'EBITDA/ton' (UOM col: $/ton), ER p2 — user-verified 25 Jul 2026. Gate normalizes ton→tonne so 'EBITDA/tonne' variant matches; 'EBITDA per tonne' retained for AR-FY26 narrative phrasing (pp 44/64/194/200, phrasing unverified)"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium Upstream (India)",
+    "metric": "Aluminium Upstream segment EBITDA",
+    "row_label_variants": ["Segment EBITDA"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Segment EBITDA' (UOM col: ₹ Cr), ER p3 — user-verified 25 Jul 2026. Full label kept as variant: bare 'EBITDA' would also match EBITDA/tonne rows"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium Upstream (India)",
+    "metric": "Aluminium Upstream EBITDA per tonne",
+    "row_label_variants": ["EBITDA/tonne", "EBITDA per tonne"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'EBITDA/tonne' (UOM col: $/ton), ER p3 — user-verified 25 Jul 2026"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium Downstream (India)",
+    "metric": "Aluminium Downstream EBITDA",
+    "row_label_variants": ["Downstream EBITDA"],
+    "col_header_variants": [],
+    "source_note": "Printed label 'Aluminium Downstream EBITDA', ER p3 — user-verified 25 Jul 2026 (re-checked; earlier pass had mistakenly recorded the per-tonne label)"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Copper (India)",
+    "metric": "Copper metal sales",
+    "row_label_variants": ["metal sales"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Metal Sales^' (UOM col: KT; footnote caret stripped by normalization), ER p4 — user-verified 25 Jul 2026. 'copper metal sales' rejected: 'copper' not in printed label, would fail the gate"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Consolidated",
+    "metric": "Consolidated profit after tax",
+    "row_label_variants": ["profit after tax", "PAT"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Profit/ (Loss) After Tax' (slash/parens stripped by normalization), ER p2 — user-verified 25 Jul 2026. 'PAT' useful in narrative mode only"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Consolidated",
+    "metric": "Consolidated revenue from operations",
+    "row_label_variants": ["revenue from operations"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Revenue from Operations', ER p2 — user-verified 25 Jul 2026"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium Upstream (India)",
+    "metric": "Aluminium Upstream shipments",
+    "row_label_variants": ["shipments"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Shipments' (UOM col: KT), ER p3 — user-verified 25 Jul 2026"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Copper (India)",
+    "metric": "Copper segment EBITDA",
+    "row_label_variants": ["Segment EBITDA"],
+    "col_header_variants": [],
+    "source_note": "Printed row label 'Segment EBITDA' (UOM col: ₹ Cr), ER p4 — user-verified 25 Jul 2026"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Copper (India)",
+    "metric": "Copper Continuous Cast Rod CCR sales",
+    "row_label_variants": ["CCR", "continuous cast rod"],
+    "col_header_variants": [],
+    "source_note": "Printed text 'Record Copper Continuous Cast Rod (CCR)…', ER p4 — user-verified 25 Jul 2026. Narrative highlights bullet, not a table row label; variants chosen to work in both modes ('sales' not in the label text, dropped from strict variants)"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium Downstream (India)",
+    "metric": "Aluminium Downstream EBITDA per tonne",
+    "row_label_variants": ["Downstream EBITDA per tonne", "EBITDA/tonne"],
+    "col_header_variants": [],
+    "source_note": "Printed label 'Downstream EBITDA per tonne', ER p3 — user-verified 25 Jul 2026. Full-label variant first for precision"
+  },
+  {
+    "company": "Hindalco",
+    "segment": "Aluminium (India)",
+    "metric": "Aluminium-specific GHG intensity",
+    "row_label_variants": ["GHG intensity"],
+    "col_header_variants": [],
+    "source_note": "Printed label 'Aluminium-specific GHG intensity', AR-FY26 p45 (narrative) — user-verified 25 Jul 2026. p282 BRSR block (Al 19.20 / PY 19.40 / Cu 2.18) carries the value but table_json is degenerate; narrative path load-bearing"
+  }
+]

@@ -153,6 +153,19 @@ def labels_match(variant: str, label: str) -> bool:
     return v_tokens.issubset(l_tokens)
 
 
+def headers_match(variant: str, header: str) -> bool:
+    """Column matching is normalized EQUALITY, not token-subset (Decision 41).
+
+    A header that is a superset of the variant ('Q4 FY26' vs 'FY26') denotes a
+    DIFFERENT period, unlike row labels where extra tokens are decoration.
+    Normalization still strips punctuation/footnote marks ('FY26*' == 'FY26').
+    """
+    v = normalize_label(variant)
+    if not v:
+        return False
+    return v == normalize_label(header)
+
+
 @dataclass(frozen=True)
 class Table:
     headers: list[str]
@@ -301,7 +314,7 @@ def verify_cell(spec: VerifySpec, page_text: str, tables: Sequence[Table]) -> Ve
         if row_ok:
             table_row_matched = True
             col_ok = (spec.col_header_variants == ()) or any(
-                labels_match(h, match.col_header) for h in spec.col_header_variants
+                headers_match(h, match.col_header) for h in spec.col_header_variants
             )
             if col_ok:
                 return VerifyResult(

@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
+import re
 import sqlite3
 from typing import Literal, Optional, Protocol, Sequence
 
@@ -180,8 +181,20 @@ def lookup_variants(conn: sqlite3.Connection, company: str, segment: str,
     return LabelVariants(row_label_variants=row_vars, col_header_variants=col_vars)
 
 
+_PAREN = re.compile(r"\([^)]*\)")
+
+def period_variants(period: str) -> tuple[str, ...]:
+    """Column variants derived from a question period (Decision 42).
+
+    Strips parenthetical qualifiers: 'FY26 (full year)' -> ('FY26',).
+    Periods without parentheticals pass through: 'Q1 FY26' -> ('Q1 FY26',).
+    """
+    base = " ".join(_PAREN.sub(" ", period).split())
+    return (base,) if base else (period,)
+
+
 def fallback_variants(metric: str, period: str) -> LabelVariants:
-    return LabelVariants((metric,), (period,))
+    return LabelVariants((metric,), period_variants(period))
 
 
 @dataclass
@@ -202,11 +215,15 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
     if variants is None:
         variants = fallback_variants(request.metric, request.period)
 
+    base_cols = period_variants(request.period)
+    extra_cols = tuple(c for c in variants.col_header_variants if c not in base_cols)
+    col_vars = base_cols + extra_cols
+
     def spec_for(val: str) -> VerifySpec:
         return VerifySpec(
             value=val,
             row_label_variants=variants.row_label_variants,
-            col_header_variants=variants.col_header_variants,
+            col_header_variants=col_vars,
         )
 
     verified: list[_Verified] = []

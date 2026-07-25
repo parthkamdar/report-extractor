@@ -9,6 +9,11 @@ Synthetic fixtures modelled on measured corpus traps:
   - ₹229 crore vs 229 unit normalization (Decision 15)
   - period-ambiguous narrative bullet (the $1,756 miss, Decision 14)
 Corpus-grounded twins of these tests land in test_verify_corpus.py at 3A review.
+
+FIX-2 (Decision 41): table-mode column matching is normalized EQUALITY, not
+token-subset — a superset header ('Q4 FY26' vs variant 'FY26') is a different
+period, not decoration. Row matching stays token-subset. Narrative col tokens
+stay subset over the window (documented residual, asserted below).
 """
 from decimal import Decimal
 
@@ -20,6 +25,7 @@ from extract.verify import (
     Table,
     VerifySpec,
     find_in_tables,
+    headers_match,
     labels_match,
     normalize_label,
     parse_value,
@@ -138,6 +144,15 @@ def test_labels_match_token_subset():
 
 def test_labels_match_ton_variant():
     assert labels_match("cost per ton", "Cost of production per tonne")
+
+
+def test_headers_match_is_normalized_equality():
+    # FIX-2 (Decision 41): column matching is equality after normalization.
+    assert headers_match("FY26", "FY26*")
+    assert headers_match("q4 fy26", "Q4 FY26")
+    assert not headers_match("FY26", "Q4 FY26")   # superset header = other period
+    assert not headers_match("Q4 FY26", "FY26")
+    assert not headers_match("", "FY26")
 
 
 # --------------------------------------------------------------- table fixtures
@@ -262,6 +277,33 @@ def test_verify_five_period_trap(five_period_table):
     assert r2.passed and r2.matched_col_header == "Q4"
 
 
+def test_verify_table_year_variant_rejects_quarter_header():
+    # FIX-2, Break 2 regression (Decision 41): under token-subset, 'FY26' ⊆
+    # 'Q4 FY26' let a full-year question source a quarter cell. A superset
+    # header is a DIFFERENT period; equality must refuse it.
+    t = Table(headers=["Metric", "Q4 FY26"], rows=[["Revenue", "1,756"]])
+    spec = VerifySpec(
+        value="1,756",
+        row_label_variants=("revenue",),
+        col_header_variants=("FY26",),
+    )
+    r = verify_cell(spec, page_text="", tables=[t])
+    assert not r.passed and r.fail_reason == "value_found_wrong_column"
+
+
+def test_verify_table_header_equality_survives_decoration():
+    # Normalization runs before the equality check: footnote marks and
+    # punctuation on the printed header must not defeat a correct match.
+    t = Table(headers=["Metric", "FY26*"], rows=[["Revenue", "4,314"]])
+    spec = VerifySpec(
+        value="4,314",
+        row_label_variants=("revenue",),
+        col_header_variants=("FY26",),
+    )
+    r = verify_cell(spec, page_text="", tables=[t])
+    assert r.passed and r.matched_col_header == "FY26*"
+
+
 def test_verify_no_header_requirement_passes_any_column(five_period_table):
     spec = VerifySpec(value="845", row_label_variants=("revenue",), col_header_variants=())
     r = verify_cell(spec, page_text="", tables=[five_period_table])
@@ -334,6 +376,24 @@ def test_verify_narrative_with_period_present():
         value="1,756",
         row_label_variants=("cost per tonne",),
         col_header_variants=("Q4 FY26",),
+    )
+    r = verify_cell(spec, page_text=line, tables=[])
+    assert r.passed and r.mode == "narrative"
+
+
+def test_verify_narrative_col_tokens_remain_subset():
+    # DOCUMENTED RESIDUAL (Decision 41): narrative mode checks col tokens as a
+    # subset of the ±300-char window, so a window containing 'Q4 FY26'
+    # necessarily satisfies a 'FY26' variant — a full-year question can in
+    # principle pass on a quarter sentence. No deterministic equality exists
+    # inside a token bag; table mode runs first and full-year figures in ERs
+    # live in tables. This test pins the behaviour so any change is deliberate;
+    # 3D watches this seam.
+    line = "In Q4 FY26, revenue was 1,756 for the quarter."
+    spec = VerifySpec(
+        value="1,756",
+        row_label_variants=("revenue",),
+        col_header_variants=("FY26",),
     )
     r = verify_cell(spec, page_text=line, tables=[])
     assert r.passed and r.mode == "narrative"
