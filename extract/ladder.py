@@ -55,19 +55,21 @@ class CellResult:
     verify_mode: Optional[str]                 # "table" | "narrative" (sourced only)
     flag_reason: Optional[str]                 # non-None iff flagged
     page_hints: tuple[int, ...]                # snippet_ids for manual-check hints
+    manual_refs: tuple[str, ...] = ()          # human hints from 1b NOT_FOUND contexts
 
 
 class CellMalfunction(Exception):
     """Raised when locate() returns a non-input_too_large ERROR. Halts the cell.
     Carries provenance so 3D's harness can log it and decide whether to abort."""
     def __init__(self, error: str, *, snippet_id: int, filename: str,
-                 page_number: int, engine: str):
+                 page_number: int, engine: str, raw_response: str = ""):
         super().__init__(error)
         self.error = error
         self.snippet_id = snippet_id
         self.filename = filename
         self.page_number = page_number
         self.engine = engine
+        self.raw_response = raw_response
 
 
 # ── SQLite accessors ─────────────────────────────────────────────────────────
@@ -125,6 +127,7 @@ def create_results_table(conn: sqlite3.Connection) -> None:
         verify_mode        TEXT,
         flag_reason        TEXT,
         page_hints         TEXT,
+        manual_refs        TEXT,
         derivation         TEXT,
         created_at         TEXT NOT NULL,
         UNIQUE (company, segment, metric, period),
@@ -228,6 +231,7 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
 
     verified: list[_Verified] = []
     clean_misses: list[tuple[int, Hit, PagePayload]] = []
+    manual_refs: list[str] = []
 
     # ── Pass 1: Gemma sweep, with one Qwen retry per verify-fail page ──
     for rank, hit in enumerate(hits):
@@ -252,9 +256,12 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
                     filename=page.filename,
                     page_number=page.page_number,
                     engine="gemma",
+                    raw_response=res.raw_response,
                 )
         elif res.outcome == "NOT_FOUND":
             clean_misses.append((rank, hit, page))
+            if res.located_context and res.located_context not in manual_refs:
+                manual_refs.append(res.located_context)
             continue
         elif res.outcome == "FOUND":
             assert res.value is not None
@@ -275,7 +282,11 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
                         filename=page.filename,
                         page_number=page.page_number,
                         engine="qwen",
+                        raw_response=qres.raw_response,
                     )
+            elif qres.outcome == "NOT_FOUND":
+                if qres.located_context and qres.located_context not in manual_refs:
+                    manual_refs.append(qres.located_context)
             elif qres.outcome == "FOUND":
                 assert qres.value is not None
                 qv = verify_snippet(spec_for(qres.value), page.page_text, page.table_json)
@@ -307,7 +318,11 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
                         filename=page.filename,
                         page_number=page.page_number,
                         engine="qwen",
+                        raw_response=qres.raw_response,
                     )
+            elif qres.outcome == "NOT_FOUND":
+                if qres.located_context and qres.located_context not in manual_refs:
+                    manual_refs.append(qres.located_context)
             elif qres.outcome == "FOUND":
                 assert qres.value is not None
                 qv = verify_snippet(spec_for(qres.value), page.page_text, page.table_json)
@@ -329,6 +344,7 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
             verify_mode=None,
             flag_reason="not_found",
             page_hints=tuple(h.snippet_id for h in hits),
+            manual_refs=tuple(manual_refs),
         )
 
     best = min(verified, key=lambda v: v.rank)
@@ -347,6 +363,7 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
             verify_mode=best.vres.mode,
             flag_reason=None,
             page_hints=tuple(v.snippet_id for v in verified),
+            manual_refs=(),
         )
 
     return CellResult(
@@ -362,6 +379,7 @@ def resolve_cell(request: CellRequest, hits: Sequence[Hit], *,
         verify_mode=None,
         flag_reason="ambiguous: conflicting verified values",
         page_hints=tuple(v.snippet_id for v in verified),
+        manual_refs=tuple(manual_refs),
     )
 
 
@@ -370,14 +388,15 @@ def persist_result(conn: sqlite3.Connection, request: CellRequest,
     create_results_table(conn)
     created_at = datetime.now(timezone.utc).isoformat()
     page_hints_json = json.dumps(list(result.page_hints))
+    manual_refs_json = json.dumps(list(result.manual_refs))
     conn.execute(
         """
         INSERT INTO results (
             company, segment, metric, period, state, value,
             snippet_id, filename, page_number, source_string,
             matched_row_label, matched_col_header, engine, verify_mode,
-            flag_reason, page_hints, derivation, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            flag_reason, page_hints, manual_refs, derivation, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             request.company,
@@ -396,8 +415,10 @@ def persist_result(conn: sqlite3.Connection, request: CellRequest,
             result.verify_mode,
             result.flag_reason,
             page_hints_json,
+            manual_refs_json,
             None,
             created_at,
         ),
     )
     conn.commit()
+

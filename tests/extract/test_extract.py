@@ -318,18 +318,52 @@ def test_found_with_blank_label_gives_none_not_empty_string():
     assert r.source_string is None
 
 
-def test_found_true_with_null_value_is_an_error():
-    c = FakeClient(chat_ok(payload(found=True, value=None)))
-    r = run(c)
-    assert r.outcome == "ERROR"
-    assert r.error.startswith("inconsistent:")
+def test_is_clean_numeric():
+    from extract.extract import _is_clean_numeric
+    assert _is_clean_numeric("1,756") is True
+    assert _is_clean_numeric("19.4") is True
+    assert _is_clean_numeric("₹229 crore") is True
+    assert _is_clean_numeric("(2.18)") is True
+    assert _is_clean_numeric("$544") is True
+    assert _is_clean_numeric("544") is True
+    assert _is_clean_numeric("Aluminium-specific GHG intensity declined to 19.20 tCO₂e per tonne") is False
+    assert _is_clean_numeric("") is False
+    assert _is_clean_numeric("19.20 tCO₂e per tonne") is False
+    assert _is_clean_numeric(None) is False
+    assert _is_clean_numeric("n/a") is False
 
 
-def test_found_true_with_blank_value_is_an_error():
-    c = FakeClient(chat_ok(payload(found=True, value="   ")))
+def test_1a_recovery_empty_string_clean_numeric():
+    c = FakeClient(chat_ok(payload(found=True, value="", source_string="1,756")))
     r = run(c)
-    assert r.outcome == "ERROR"
-    assert r.error.startswith("inconsistent:")
+    assert r.outcome == "FOUND"
+    assert r.value == "1,756"
+    assert r.source_string == "1,756"
+
+
+def test_1a_recovery_null_value_clean_numeric():
+    c = FakeClient(chat_ok(payload(found=True, value=None, source_string="19.4")))
+    r = run(c)
+    assert r.outcome == "FOUND"
+    assert r.value == "19.4"
+    assert r.source_string == "19.4"
+
+
+def test_1b_prose_source_string_yields_not_found_with_located_context():
+    prose = "Aluminium-specific GHG intensity declined to 19.20 tCO2e per tonne"
+    c = FakeClient(chat_ok(payload(found=True, value=None, source_string=prose)))
+    r = run(c)
+    assert r.outcome == "NOT_FOUND"
+    assert r.located_context == prose
+    assert r.value is None
+
+
+def test_1b_empty_source_string_yields_not_found_with_none_context():
+    c = FakeClient(chat_ok(payload(found=True, value=None, source_string=None)))
+    r = run(c)
+    assert r.outcome == "NOT_FOUND"
+    assert r.located_context is None
+    assert r.value is None
 
 
 def test_found_false_with_a_value_is_an_error():

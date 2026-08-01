@@ -297,6 +297,13 @@ class VerifyResult:
     fail_reason: str | None
 
 
+_PERIOD_TOKEN = re.compile(r'\bQ[1-4]\b|\bFY\d{2}\b', re.IGNORECASE)
+
+
+def _window_periods(text: str) -> set[str]:
+    return {m.group(0).upper() for m in _PERIOD_TOKEN.finditer(text or "")}
+
+
 _NARRATIVE_NUM_PATTERN = re.compile(
     r'\(?\s*(?:[\$\u20b9]|USD|INR|Rs\.?|RS)?\s*\d+(?:,\d+)*(?:\.\d+)?\s*(?:%|\b(?:crore|crores|lakh|lakhs|thousand|thousands|million|millions|mn|billion|billions|bn)\b)*\s*\)?',
     re.IGNORECASE
@@ -384,14 +391,19 @@ def verify_cell(spec: VerifySpec, page_text: str, tables: Sequence[Table]) -> Ve
                                 break
 
                         if col_var_matched is not None:
-                            return VerifyResult(
-                                passed=True,
-                                mode="narrative",
-                                source_string=window_text,
-                                matched_row_label=row_var_matched,
-                                matched_col_header=col_var_matched,
-                                fail_reason=None,
-                            )
+                            extra = _window_periods(window_text) - _window_periods(col_var_matched)
+                            if len(extra) > 1:
+                                narrative_period_ambiguous = True  # >1 period beyond requested -> refuse
+                                # do NOT return; continue scanning for a cleaner occurrence
+                            else:
+                                return VerifyResult(
+                                    passed=True,
+                                    mode="narrative",
+                                    source_string=window_text,
+                                    matched_row_label=row_var_matched,
+                                    matched_col_header=col_var_matched,
+                                    fail_reason=None,
+                                )
                         else:
                             narrative_period_ambiguous = True
 

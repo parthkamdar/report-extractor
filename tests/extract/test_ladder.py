@@ -534,3 +534,64 @@ def test_seed_col_variants_are_additive_alternates():
     })
     r = _run(conn, client, [FakeHit(1)])
     assert r.state == "sourced" and r.matched_col_header == "Quarter ended June 2025"
+
+
+# ══ Group G — Packet 3D-FIX additions ══════════════════════════════════════════
+def test_ladder_1a_page_sources_through_verify():
+    conn = _db(); _curated(conn)
+    _put(conn, 1, _ebitda_page("544"), _ebitda_table("544"))
+    # Scripted payload returning 1a shape: value is null/blank, source_string is clean numeric "544"
+    scripted_json = json.dumps({"found": True, "value": None, "printed_label": "EBITDA/tonne (US$)", "source_string": "544"})
+    client = ScriptedClient({(GEMMA, "1"): ("badjson",)})  # standard ScriptedClient doesn't format 1a natively, so override via post intercept or payload
+    # Override client.post to return 1a payload
+    def custom_post(url, body, timeout_s):
+        return 200, {"message": {"content": scripted_json}}
+    client.post = custom_post
+    r = _run(conn, client, [FakeHit(1)])
+    assert r.state == "sourced" and r.value == "544"
+    assert r.manual_refs == ()
+
+
+def test_ladder_1b_page_contributes_manual_ref():
+    conn = _db(); _curated(conn)
+    prose = "declined to 19.20 tCO2e per tonne"
+    _put(conn, 1, prose, _ebitda_table("544"))
+    scripted_json = json.dumps({"found": True, "value": None, "printed_label": "GHG intensity", "source_string": prose})
+    client = ScriptedClient({})
+    def custom_post(url, body, timeout_s):
+        return 200, {"message": {"content": scripted_json}}
+    client.post = custom_post
+    r = _run(conn, client, [FakeHit(1)])
+    assert r.state == "flagged" and r.flag_reason == "not_found"
+    assert prose in r.manual_refs
+
+
+def test_ladder_malfunction_carries_raw():
+    conn = _db(); _curated(conn)
+    _put(conn, 1, _ebitda_page("544"), _ebitda_table("544"))
+    client = ScriptedClient({(GEMMA, "1"): ("badjson",)})
+    with pytest.raises(CellMalfunction) as ei:
+        _run(conn, client, [FakeHit(1)])
+    assert ei.value.raw_response == "not json {{"
+
+
+def test_ladder_persist_manual_refs_round_trip():
+    conn = _db()
+    res = CellResult(
+        state="flagged",
+        value=None,
+        snippet_id=None,
+        filename=None,
+        page_number=None,
+        source_string=None,
+        matched_row_label=None,
+        matched_col_header=None,
+        engine=None,
+        verify_mode=None,
+        flag_reason="not_found",
+        page_hints=(1, 2),
+        manual_refs=("some located prose context",),
+    )
+    persist_result(conn, _req(), res)
+    row = conn.execute("SELECT manual_refs FROM results").fetchone()
+    assert json.loads(row[0]) == ["some located prose context"]

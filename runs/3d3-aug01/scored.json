@@ -1,0 +1,35 @@
+{
+  "per_k": {
+    "3": {
+      "answerable_total": 17,
+      "passes": 14,
+      "misses": [
+        "downstream_ebitda_per_tonne_q4fy26",
+        "ghg_intensity_fy26",
+        "novelis_ebitda_per_tonne_fy26_ar"
+      ],
+      "wrong_values": [],
+      "traps_total": 2,
+      "traps_flagged": 2,
+      "trap_breaches": [],
+      "malfunctions": [],
+      "gate_pass": false
+    },
+    "5": {
+      "answerable_total": 17,
+      "passes": 14,
+      "misses": [
+        "downstream_ebitda_per_tonne_q4fy26",
+        "ghg_intensity_fy26",
+        "novelis_ebitda_per_tonne_fy26_ar"
+      ],
+      "wrong_values": [],
+      "traps_total": 2,
+      "traps_flagged": 2,
+      "trap_breaches": [],
+      "malfunctions": [],
+      "gate_pass": false
+    }
+  },
+  "gate_pass": false
+}

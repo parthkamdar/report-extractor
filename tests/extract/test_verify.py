@@ -381,22 +381,45 @@ def test_verify_narrative_with_period_present():
     assert r.passed and r.mode == "narrative"
 
 
-def test_verify_narrative_col_tokens_remain_subset():
-    # DOCUMENTED RESIDUAL (Decision 41): narrative mode checks col tokens as a
-    # subset of the ±300-char window, so a window containing 'Q4 FY26'
-    # necessarily satisfies a 'FY26' variant — a full-year question can in
-    # principle pass on a quarter sentence. No deterministic equality exists
-    # inside a token bag; table mode runs first and full-year figures in ERs
-    # live in tables. This test pins the behaviour so any change is deliberate;
-    # 3D watches this seam.
-    line = "In Q4 FY26, revenue was 1,756 for the quarter."
+def test_verify_narrative_rule_f_single_comparison_passes():
+    line = "... in Q1 FY26 EBITDA was 229 versus Q1 FY25 ..."
     spec = VerifySpec(
-        value="1,756",
-        row_label_variants=("revenue",),
-        col_header_variants=("FY26",),
+        value="229",
+        row_label_variants=("ebitda",),
+        col_header_variants=("Q1 FY26",),
     )
     r = verify_cell(spec, page_text=line, tables=[])
     assert r.passed and r.mode == "narrative"
+
+
+def test_verify_narrative_rule_f_two_plus_extra_periods_fail():
+    line = "In Q1 FY26 EBITDA was 229 compared to Q1 FY25 and Q1 FY24 performance."
+    spec = VerifySpec(
+        value="229",
+        row_label_variants=("ebitda",),
+        col_header_variants=("Q1 FY26",),
+    )
+    r = verify_cell(spec, page_text=line, tables=[])
+    assert not r.passed and r.fail_reason == "period_ambiguous"
+
+
+def test_verify_narrative_rule_f_flattened_table_shape_fails():
+    page_text = "GHG Emission Intensity Aluminium (tCO2e/MT)# 19.4 19.39 19.21 19.2 FY26 FY25 FY24 FY23"
+    spec19_4 = VerifySpec(
+        value="19.4",
+        row_label_variants=("ghg intensity",),
+        col_header_variants=("FY26",),
+    )
+    r1 = verify_cell(spec19_4, page_text=page_text, tables=[])
+    assert not r1.passed and r1.fail_reason == "period_ambiguous"
+
+    spec19_20 = VerifySpec(
+        value="19.20",
+        row_label_variants=("ghg intensity",),
+        col_header_variants=("FY26",),
+    )
+    r2 = verify_cell(spec19_20, page_text=page_text, tables=[])
+    assert not r2.passed and r2.fail_reason == "period_ambiguous"
 
 
 def test_table_preferred_over_narrative(brsr_table):

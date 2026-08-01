@@ -492,3 +492,14 @@ def test_check_results_db_accounts_for_malfunctions(tmp_path):
     unaccounted = check_results_db(path, plan)
     assert unaccounted["checks"]["row_count"] is False
     assert unaccounted["pass"] is False
+
+
+def test_acceptance_malfunction_record_includes_raw_response(tmp_path):
+    gt = _gt(_q("bad", "Broken Metric"))
+    def script(m, u):
+        return ("http", 500)
+    rep = _run(tmp_path, gt, ScriptedClient(script), _search_all_to([101]))
+    bad = rep["questions"][0]
+    assert bad["state"] == "malfunction"
+    assert "raw_response" in bad["malfunction"]
+    assert "scripted" in bad["malfunction"]["raw_response"]

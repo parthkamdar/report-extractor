@@ -184,6 +184,7 @@ def run_acceptance(
                             "filename": cm.filename,
                             "page_number": cm.page_number,
                             "engine": cm.engine,
+                            "raw_response": cm.raw_response,
                         }
 
                     elapsed_s = time.perf_counter() - t0

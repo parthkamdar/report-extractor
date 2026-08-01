@@ -1,0 +1,20 @@
+{
+  "3": {
+    "checks": {
+      "row_count": true,
+      "no_stray_rows": true,
+      "sourced_provenance_complete": true,
+      "flagged_valueless": true
+    },
+    "pass": true
+  },
+  "5": {
+    "checks": {
+      "row_count": true,
+      "no_stray_rows": true,
+      "sourced_provenance_complete": true,
+      "flagged_valueless": true
+    },
+    "pass": true
+  }
+}
